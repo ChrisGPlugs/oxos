@@ -69,7 +69,7 @@ static const char *const HelpOther[] = {
 };
 
 #if XK_FLASHBOOT
-// OMOS's boot kernel (FLASHBOOT=1, titles/title_flashboot.cpp): 40 + the 2BL's status for the title in Xenium flash bank 2, 47 when it did not start.
+// OMOS's boot kernel (FLASHBOOT=1, titles/title_flashboot.cpp): its own codes 80-89 (OMOS_*, user_interface.h) for the title in Xenium flash bank 2.
 static const char *const HelpNoXenium[] = {
     "This BIOS boots its title from an OpenXenium",
     "modchip's flash, and no Xenium answered.",
@@ -101,9 +101,9 @@ static const XK_FATAL_HELP Help[] = {
     {20, 20, "No Dashboard Found (Disc Inserted)", HelpNoDashboard},
     {21, 21, "Previous Boot Failed", HelpPreviousBoot},
 #if XK_FLASHBOOT
-    {42, 42, "No Xenium Found", HelpNoXenium},
-    {43, 43, "No OMOS Title in Flash", HelpNoFlashTitle},
-    {44, 47, "OMOS Title Damaged", HelpBadFlashTitle},
+    {OMOS_NO_XENIUM, OMOS_NO_XENIUM, "No Xenium Found", HelpNoXenium},
+    {OMOS_NO_TITLE, OMOS_NO_TITLE, "No OMOS Title in Flash", HelpNoFlashTitle},
+    {OMOS_BAD_HEADER, OMOS_NOT_STARTED, "OMOS Title Damaged", HelpBadFlashTitle},
 #endif
 };
 

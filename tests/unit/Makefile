@@ -4,6 +4,7 @@
 #   make                      build $(BUILD)/oxos_unit_tests (tools/unit_tests.sh builds and runs it)
 #   make COVERAGE=1           kernel sources instrumented for llvm-cov (own build directory)
 #   make KERNEL_OPT=-O2       kernel sources at the console build's optimisation (own build directory)
+#   make FLASHBOOT=1          kernel sources as OMOS's boot kernel builds them (kernel/Makefile FLASHBOOT=1; own build directory)
 #   make clean                remove this configuration's build directory
 #
 # Needs a 32-bit (multilib) clang toolchain and GoogleTest's sources in $(GTEST_SRC) (Debian/Ubuntu: googletest).
@@ -14,8 +15,9 @@ AR         ?= ar
 GTEST_SRC  ?= /usr/src/googletest/googletest
 COVERAGE   ?= 0
 KERNEL_OPT ?=
+FLASHBOOT  ?= 0
 KERNEL     := ../../kernel
-BUILD      ?= ../../build/tests/unit$(if $(filter 1,$(COVERAGE)),-cov)$(if $(KERNEL_OPT),-opt$(subst -,,$(subst =,,$(KERNEL_OPT))))
+BUILD      ?= ../../build/tests/unit$(if $(filter 1,$(COVERAGE)),-cov)$(if $(KERNEL_OPT),-opt$(subst -,,$(subst =,,$(KERNEL_OPT))))$(if $(filter 1,$(FLASHBOOT)),-flashboot)
 
 # Everything: 32-bit, not position independent (the binary sits at 0x08048000, above the kernel's low window, host/hostcpu.cpp; host_asm.S addresses KiPcr
 # directly). -mstackrealign: kernel threads start on stacks laid out by the kernel, not 16-byte aligned as the i386 Linux ABI assumes; functions that need the
@@ -23,7 +25,7 @@ BUILD      ?= ../../build/tests/unit$(if $(filter 1,$(COVERAGE)),-cov)$(if $(KER
 M32      := -m32 -march=pentium3
 COMMON   := $(M32) -g -O1 -fno-omit-frame-pointer -fno-pic -fno-pie -mstackrealign -MMD -MP
 DEFINES  := -DXK_HOST_TEST=1 -DXK_BOOT_SELFTEST=0 -DXK_DEBUG_SERIAL=1 -DXK_TRACE_IMPORTS=0 \
-            -DXK_RETAIL_MEDIA_POLICY=0
+            -DXK_RETAIL_MEDIA_POLICY=0 -DXK_FLASHBOOT=$(FLASHBOOT)
 COVFLAGS := $(if $(filter 1,$(COVERAGE)),-fprofile-instr-generate -fcoverage-mapping)
 
 # The core runtime under test: the kernel's own sources, unchanged apart from XK_HOST_TEST hooks.

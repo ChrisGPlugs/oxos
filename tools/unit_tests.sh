@@ -5,6 +5,7 @@
 #   tools/unit_tests.sh --coverage      ... with llvm-cov line/function coverage of the kernel sources
 #   tools/unit_tests.sh -- ARGS         pass ARGS to the test binary (e.g. --gtest_filter='Pool.*')
 #   OXOS_KERNEL_OPT=-O2 tools/unit_tests.sh   the kernel sources at the console build's optimisation (own build dir)
+#   OXOS_FLASHBOOT=1 tools/unit_tests.sh      the kernel sources as OMOS's boot kernel builds them (FLASHBOOT=1; own build dir)
 #   OXOS_STRESS_SECONDS=N               length of each Stress.* test (default 5)
 #   LLVM=DIR tools/unit_tests.sh       clang from DIR (default as for the kernel build: /opt/llvm-21.1.8/bin, else /usr/lib/llvm-21/bin); LLVM= for the PATH's
 #
@@ -27,9 +28,9 @@ if [ "${1:-}" = "--coverage" ]; then COVERAGE=ON; shift; fi
 if [ "${1:-}" = "--" ]; then shift; fi
 
 inner() {
-    BUILD=$ROOT/build/tests/unit$( [ "$COVERAGE" = ON ] && echo _cov || true )$( [ -n "${OXOS_KERNEL_OPT:-}" ] && echo "_opt$(echo "$OXOS_KERNEL_OPT" | tr -dc 'A-Za-z0-9')" || true )
+    BUILD=$ROOT/build/tests/unit$( [ "$COVERAGE" = ON ] && echo _cov || true )$( [ -n "${OXOS_KERNEL_OPT:-}" ] && echo "_opt$(echo "$OXOS_KERNEL_OPT" | tr -dc 'A-Za-z0-9')" || true )$( [ "${OXOS_FLASHBOOT:-0}" = 1 ] && echo _flashboot || true )
     make -s -C "$ROOT/tests/unit" -j"$(nproc)" CC="${LLVM_DIR}clang" CXX="${LLVM_DIR}clang++" BUILD="$BUILD" \
-        COVERAGE=$( [ "$COVERAGE" = ON ] && echo 1 || echo 0 ) KERNEL_OPT="${OXOS_KERNEL_OPT:-}"
+        COVERAGE=$( [ "$COVERAGE" = ON ] && echo 1 || echo 0 ) KERNEL_OPT="${OXOS_KERNEL_OPT:-}" FLASHBOOT="${OXOS_FLASHBOOT:-0}"
     if [ "$COVERAGE" = ON ]; then
         rm -f "$BUILD"/*.profraw
         LLVM_PROFILE_FILE="$BUILD/run.profraw" "$BUILD/oxos_unit_tests" "$@" || status=$?
@@ -50,6 +51,6 @@ fi
 # The image is tagged with its Dockerfile's hash, so a changed Dockerfile builds a new one.
 IMAGE=oxos-unit-tests:$(sha256sum "$ROOT/tests/unit/Dockerfile" | cut -c1-12)
 docker image inspect "$IMAGE" >/dev/null 2>&1 || docker build -t "$IMAGE" "$ROOT/tests/unit"
-exec docker run --rm -u "$(id -u):$(id -g)" -e OXOS_UNIT_INNER=1 -e OXOS_TEST_LOG="${OXOS_TEST_LOG:-}" -e OXOS_STRESS_SECONDS="${OXOS_STRESS_SECONDS:-}" -e OXOS_KERNEL_OPT="${OXOS_KERNEL_OPT:-}" \
+exec docker run --rm -u "$(id -u):$(id -g)" -e OXOS_UNIT_INNER=1 -e OXOS_TEST_LOG="${OXOS_TEST_LOG:-}" -e OXOS_STRESS_SECONDS="${OXOS_STRESS_SECONDS:-}" -e OXOS_KERNEL_OPT="${OXOS_KERNEL_OPT:-}" -e OXOS_FLASHBOOT="${OXOS_FLASHBOOT:-0}" \
     -v "$ROOT:$ROOT" -w "$ROOT" "$IMAGE" sh tools/unit_tests.sh \
     $( [ "$COVERAGE" = ON ] && echo --coverage || true ) -- "$@"

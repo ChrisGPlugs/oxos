@@ -36,13 +36,26 @@ TEST(FatalHelp, EveryCodeTheKernelRaisesHasItsOwnScreen) {
         EXPECT_STREQ(user_interface::FatalHelp(e.Code)->Title, e.Title) << "code " << e.Code;
 }
 
+#if XK_FLASHBOOT
+// OMOS's own codes (FLASHBOOT=1, tests/unit/Makefile FLASHBOOT=1): 80-85 have their screens; the rest of 80-89 is kept for OMOS.
+TEST(FatalHelp, OmosCodesHaveTheirOwnScreens) {
+    EXPECT_STREQ(user_interface::FatalHelp(user_interface::OMOS_NO_XENIUM)->Title, "No Xenium Found");
+    EXPECT_STREQ(user_interface::FatalHelp(user_interface::OMOS_NO_TITLE)->Title, "No OMOS Title in Flash");
+    for (ULONG code = user_interface::OMOS_BAD_HEADER; code <= user_interface::OMOS_NOT_STARTED; code++)
+        EXPECT_STREQ(user_interface::FatalHelp(code)->Title, "OMOS Title Damaged") << "code " << code;
+    EXPECT_EQ(user_interface::OMOS_ERROR_FIRST, 80u);
+    EXPECT_LE(user_interface::OMOS_NOT_STARTED, user_interface::OMOS_ERROR_LAST);
+    EXPECT_LT(user_interface::OMOS_ERROR_LAST, 100u) << "two large digits on the screen";
+}
+#endif
+
 TEST(FatalHelp, OtherCodesGetTheGeneralScreen) {
-    for (ULONG code : {0ul, 5ul, 10ul, 12ul, 22ul, 0x10E5Ful})
+    for (ULONG code : {0ul, 5ul, 10ul, 12ul, 22ul, 42ul, 47ul, 0x10E5Ful})
         EXPECT_STREQ(user_interface::FatalHelp(code)->Title, "Fatal Error") << "code " << code;
 }
 
 TEST(FatalHelp, EveryLineFitsTheScreen) {
-    for (ULONG code = 0; code < 32; code++) {
+    for (ULONG code = 0; code < 100; code++) { // every code the two large digits can show (OMOS's 80-89 included)
         const XK_FATAL_HELP *h = user_interface::FatalHelp(code);
         CheckText(h->Title);
         EXPECT_LE(Width(h->Title, 2), TEXT_WIDTH) << h->Title;
