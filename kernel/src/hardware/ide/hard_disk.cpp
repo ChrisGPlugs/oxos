@@ -23,6 +23,16 @@ namespace xk::hardware::ide {
 XK_PERSIST ULONGLONG DiskLengthInSectors;
 XK_PERSIST BOOLEAN DiskSupportsLba48, DiskSecurityUnlocked;
 XK_PERSIST volatile USHORT DiskSecurityWord; // IDENTIFY word 128, for diagnostics
+#if XK_FLASHBOOT
+// OMOS's boot kernel (FLASHBOOT=1) needs no hard disk: a disk that does not answer at the cold boot is taken as none (no disk devices) instead of a fatal
+// error, and the quick reboots keep that.
+XK_PERSIST BOOLEAN DiskAbsent;
+#define XK_DISK_FAIL(Code) return (XK_SERIAL("disk: none (FLASHBOOT, would be fatal error %d)\n", (int)(Code)), DiskAbsent = TRUE, (void)0)
+#else
+#define XK_DISK_FAIL(Code) user_interface::ShowFatalError(Code)
+#endif
+// The same, while IdentifyDisk has the IRQL raised (Old: the IRQL to go back to).
+#define XK_DISK_FAIL_RAISED(Code, Old) do { if (XK_FLASHBOOT) KfLowerIrql(Old); XK_DISK_FAIL(Code); } while (0)
 
 void DiskModelLine(char *Line, ULONG Size) {
     ULONG n = HalDiskModelNumber.Length;
@@ -597,19 +607,19 @@ void CountDiskPowerCycle() {
         if (ms >= 30000) {
             DiskLastStatus = st;
             XK_SERIAL("disk: not ready after 30 s, status %#x\n", st);
-            user_interface::ShowFatalError(7);
+            XK_DISK_FAIL(7);
         }
         KeStallExecutionProcessor(10);
     }
     KIRQL old = KfRaiseIrql(IdexChannelObject.InterruptIrql);
     DiskLastStatus = inb(IDE_ALT_STATUS);
     if (!DiskCommand(0xEF, 0x03, 0x0C) || !DiskCommand(0xEF, 0x03, 0x42)) // PIO 4, UDMA 2
-        user_interface::ShowFatalError((DiskLastStatus = inb(IDE_ALT_STATUS), 9));
+        { DiskLastStatus = inb(IDE_ALT_STATUS); XK_DISK_FAIL_RAISED(9, old); }
     outb(IDE_DRIVE, 0xE0);
     outb(IDE_COMMAND, 0xEC); // IDENTIFY DEVICE
     KeStallExecutionProcessor(1);
     if (!WaitForIdeStatus(IDE_STATUS_BSY | IDE_STATUS_DRQ, IDE_STATUS_DRQ, 5000000))
-        user_interface::ShowFatalError((DiskLastStatus = inb(IDE_ALT_STATUS), 8));
+        { DiskLastStatus = inb(IDE_ALT_STATUS); XK_DISK_FAIL_RAISED(8, old); }
     USHORT id[256];
     for (auto &w : id)
         w = inw(IDE_DATA);
@@ -627,7 +637,7 @@ void CountDiskPowerCycle() {
             DiskLengthInSectors = n;
     }
     if (DiskLengthInSectors < 0xEE8AB0)
-        user_interface::ShowFatalError((DiskLastStatus = inb(IDE_ALT_STATUS), 9));
+        { DiskLastStatus = inb(IDE_ALT_STATUS); XK_DISK_FAIL(9); }
     DiskSecurityWord = id[128];
     XK_SERIAL("disk: %.40s, %lu sectors%s, security %#x, status %#x\n", DiskModel, (ULONG)DiskLengthInSectors, DiskSupportsLba48 ? " (LBA48)" : "",
               DiskSecurityWord, DiskLastStatus);
@@ -648,6 +658,10 @@ void InitDisk() {
     } else {
         IdentifyDisk();
     }
+#if XK_FLASHBOOT
+    if (DiskAbsent) // no disk: no \Device\Harddisk0 devices, so every C: or E: path is simply not found
+        return;
+#endif
     OBJECT_STRING name = objects::ObjectName("\\Device\\Harddisk0");
     OBJECT_ATTRIBUTES attrs = {nullptr, &name, OBJ_PERMANENT | OBJ_CASE_INSENSITIVE};
     PVOID dir;
