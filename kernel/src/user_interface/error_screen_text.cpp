@@ -68,6 +68,29 @@ static const char *const HelpOther[] = {
     nullptr,
 };
 
+#if XK_FLASHBOOT
+// OMOS's boot kernel (FLASHBOOT=1, titles/title_flashboot.cpp): 40 + the 2BL's status for the title in Xenium flash bank 2, 47 when it did not start.
+static const char *const HelpNoXenium[] = {
+    "This BIOS boots its title from an OpenXenium",
+    "modchip's flash, and no Xenium answered.",
+    nullptr,
+};
+
+static const char *const HelpNoFlashTitle[] = {
+    "Flash bank 2 holds no OMOS title.",
+    "",
+    "- Write an OMOS image made by omos_pack.py.",
+    nullptr,
+};
+
+static const char *const HelpBadFlashTitle[] = {
+    "The OMOS title in flash bank 2 is damaged.",
+    "",
+    "- Write the OMOS image to the chip again.",
+    nullptr,
+};
+#endif
+
 // 13 + the launch data's dashboard reason (1-6) gives 14-19: the same screen as 13.
 static const XK_FATAL_HELP Help[] = {
     {6, 6, "Could Not Unlock HDD", HelpUnlock},
@@ -77,6 +100,11 @@ static const XK_FATAL_HELP Help[] = {
     {13, 19, "No Dashboard Found", HelpNoDashboard},
     {20, 20, "No Dashboard Found (Disc Inserted)", HelpNoDashboard},
     {21, 21, "Previous Boot Failed", HelpPreviousBoot},
+#if XK_FLASHBOOT
+    {42, 42, "No Xenium Found", HelpNoXenium},
+    {43, 43, "No OMOS Title in Flash", HelpNoFlashTitle},
+    {44, 47, "OMOS Title Damaged", HelpBadFlashTitle},
+#endif
 };
 
 static const XK_FATAL_HELP HelpFallback = {0, 0xFFFFFFFF, "Fatal Error", HelpOther};

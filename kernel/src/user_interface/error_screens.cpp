@@ -56,6 +56,11 @@ static ULONG FatalDetails(ULONG Code, char (*lines)[XK_FATAL_LINE + 1]) {
             snprintf(lines[n++], sizeof(lines[0]), "Size: %lu GB (8 GB needed)", (ULONG)(hardware::ide::DiskLengthInSectors / 1953125));
         else
             snprintf(lines[n++], sizeof(lines[0]), "Disk status: 0x%02X", hardware::ide::DiskLastStatus);
+#if XK_FLASHBOOT
+    } else if (Code >= 44 && Code <= 47) {
+        static const char *const what[] = {"Header not valid", "SHA-256 does not match", "Data does not unpack", "Title did not start"};
+        snprintf(lines[n++], sizeof(lines[0]), "%s (code %lu)", what[Code - 44], Code);
+#endif
     } else if (Code > 13 && Code < 20) {
         snprintf(lines[n++], sizeof(lines[0]), "Dashboard launch reason: %lu", Code - 13);
     } else if (!(Code >= 20 && Code <= 21) && Code != 13) {
@@ -120,6 +125,24 @@ void NoDashboardError(ULONG Code) {
     graphics::CloseScreen(&fb);
     hardware::chipset::SetBootLed(0x0F);
 }
+
+#if XK_FLASHBOOT
+// OMOS (FLASHBOOT=1): the title in flash is missing or damaged (titles/title_loader.cpp LaunchAtColdBoot). The fatal error's screen and LED, without its
+// EEPROM history, key wipe or previous-boot flag: the console is fine, and the next boot (a fixed image) must start as usual.
+[[noreturn]] void ShowFlashTitleError(ULONG Code) {
+    XK_SERIAL("*** OMOS title error %lu\n", Code);
+    FatalErrorCode = Code;
+    HalWriteSMBusValue(0x20, 0x08, FALSE, 0xE1); // LED sequence, then LED mode "custom", as ShowFatalError
+    HalWriteSMBusValue(0x20, 0x07, FALSE, 1);
+    boot_splash::StopSplash(); // not EndSplash: that frees the boot-only pages this code runs from (as NoDashboardError)
+    ShowCode(Code);
+    for (;;) {
+        LARGE_INTEGER forever;
+        forever.QuadPart = -36000000000LL; // an hour at a time
+        KeDelayExecutionThread(KernelMode, FALSE, &forever);
+    }
+}
+#endif
 
 #pragma code_seg()
 #pragma const_seg()
