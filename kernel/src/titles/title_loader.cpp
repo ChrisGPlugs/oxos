@@ -92,6 +92,11 @@ static NTSTATUS OpenImage(HANDLE *h) {
 // STATUS_OBJECT_NAME_NOT_FOUND when it does not exist), is empty or larger, or cannot be read.
 char *ReadOXOSFile(PCSZ Path, ULONG MaxSize, ULONG Tag, ULONG *Got, NTSTATUS *Status) {
     *Got = 0;
+#if XK_FLASHBOOT
+    // OMOS's boot kernel (FLASHBOOT=1) has its settings fixed at build time: no C:\OXOS file is read, so a disk's files can never stop it booting.
+    *Status = STATUS_OBJECT_NAME_NOT_FOUND;
+    return nullptr;
+#endif
     HANDLE h;
     NTSTATUS status = io::OpenFile(Path, GENERIC_READ, FILE_SHARE_READ, FILE_NON_DIRECTORY_FILE, &h);
     *Status = status;
@@ -511,6 +516,10 @@ volatile ULONG DashboardLaunchData[3]; // diagnostics: {type, reason, code} as l
 constexpr char STOCK_DASHBOARD[] = "\\Device\\Harddisk0\\Partition2\\xboxdash.xbe";
 // Safe mode's dashboard (B held at power-on): the OXOS Boot Manager, before the Xbox dashboard (spec/oxos_internal/54 §12.2).
 constexpr char BOOT_MANAGER[] = "\\Device\\Harddisk0\\Partition2\\OXOS\\apps\\oxos_boot_manager.xbe";
+#if XK_FLASHBOOT
+// OMOS (FLASHBOOT=1): the title from flash, on the disc image its boot mounts (titles/title_flashboot.cpp); D: is the disc (its first 14 characters).
+constexpr char FLASH_TITLE_XBE[] = "\\Device\\CdRom0\\default.xbe";
+#endif
 
 // The launch data page's layout (one 4 KB page; the fields the kernel reads).
 struct LAUNCH_DATA_PAGE {
@@ -527,6 +536,14 @@ struct LAUNCH_DATA_PAGE {
 static_assert(sizeof(LAUNCH_DATA_PAGE) == 0x1000);
 
 static void LaunchDashboard() {
+#if XK_FLASHBOOT
+    // OMOS (FLASHBOOT=1): the title from flash, mounted as the disc at the cold boot, is the dashboard.
+    if (storage::IsDvdImageMounted()) {
+        io::CreateLink("\\??\\D:", "\\Device\\CdRom0");
+        if (NT_SUCCESS(LoadImage(FLASH_TITLE_XBE, TRUE)))
+            return;
+    }
+#endif
     if (extensions::SafeMode && NT_SUCCESS(LoadImage(BOOT_MANAGER, TRUE)))
         return;
     bool stockAllowed = !(KernelFromDiskFlags & KERNEL_FROM_DISK_STARTED_BY_LOADER);
@@ -1016,6 +1033,18 @@ static void LaunchAfterSoundRecovery() {
 }
 
 void LaunchAtColdBoot() {
+#if XK_FLASHBOOT
+    // OMOS (FLASHBOOT=1): the title from flash, and nothing from the disk (no C:\OXOS folders or caches, settings, extensions, boot video or kernel from
+    // disk); the error screen when there is no good title. Before the previous-boot check: an OMOS error screen must not stop the next boot.
+    if (ULONG code = MountFlashTitle())
+        user_interface::ShowFlashTitleError(code);
+    NTSTATUS loaded = LoadFromFolder(FLASH_TITLE_XBE, 14, false);
+    XK_SERIAL("flashboot: launch %s: %#lx\n", FLASH_TITLE_XBE, loaded);
+    if (!NT_SUCCESS(loaded))
+        user_interface::ShowFlashTitleError(47);
+    TitleLaunched = 1;
+    return;
+#endif
     if (hardware::chipset::BootFlags & 0x20) // the previous boot ended in a fatal error (scratch 2)
         user_interface::ShowFatalError(21);
     hardware::ide::CountDiskPowerCycle();
@@ -1106,7 +1135,7 @@ static void NTAPI TitleThread(PVOID, PVOID) {
         // safe mode a title runs without one: one the launch data asks for (what the File Manager started), or the disc image the last title mounted (the
         // game an ISO launcher starts next).
         bool titleNext = IsTitleAsked() || storage::HasVirtualDiscFromLastTitle();
-        if (!IsDashboardOnDisk() && !(extensions::SafeMode && titleNext)) {
+        if (!XK_FLASHBOOT && !IsDashboardOnDisk() && !(extensions::SafeMode && titleNext)) { // OMOS: its flash title is the dashboard
             XK_SERIAL("launch: no dashboard on the disk: restarting\n");
             HalReturnToFirmware(1);
         }

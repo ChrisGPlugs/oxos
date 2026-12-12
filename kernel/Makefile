@@ -187,6 +187,8 @@ BOOT_ENTRIES := $(BOOT_ENTRIES),filesystems::ReadCachePartitions
 BOOT_ENTRIES := $(BOOT_ENTRIES),titles::LaunchNetbootTitle,titles::HasNetbootTitle
 # The cold boot's launch choice and the File Manager (titles/title_loader.cpp).
 BOOT_ENTRIES := $(BOOT_ENTRIES),titles::LaunchAtColdBoot,titles::ServeFileManager
+# OMOS flash boot (FLASHBOOT=1): the title's mount and the error screen, called from the cold boot's launch only.
+BOOT_ENTRIES := $(BOOT_ENTRIES)$(if $(filter 1,$(FLASHBOOT)),$(comma)titles::MountFlashTitle$(comma)user_interface::ShowFlashTitleError)
 # Kernel From Disk (titles/kernel_from_disk.cpp, spec/oxos_internal/54) and the splash's and display's parts of the hand-over.
 BOOT_ENTRIES := $(BOOT_ENTRIES),titles::PrepareKernelFromDisk,titles::WriteBootRecord,titles::BootPreparedKernel,titles::TakeBootRecords
 BOOT_ENTRIES := $(BOOT_ENTRIES),extensions::SetKernelVersionText,boot_splash::HandOverSplash,boot_splash::TakeHandedScreen

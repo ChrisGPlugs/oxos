@@ -64,6 +64,10 @@ extern "C" void KiSystemStartup(ULONG arg0, const UCHAR *bootKeys, ULONG handOve
     if (!KiQuickRebootFlag)
         // A title delivered by netboot (titles/title_netboot.cpp): before the bank's pages are reused.
         titles::ReadNetbootTitle();
+#if XK_FLASHBOOT
+    if (!KiQuickRebootFlag)
+        titles::ReadFlashTitle(); // the OMOS title the 2BL unpacked from flash (titles/title_flashboot.cpp), before its pages are reused
+#endif
     SetStage(post_code::Entry);
 #if XK_DEBUG_SERIAL
     hardware::chipset::InitSerial();

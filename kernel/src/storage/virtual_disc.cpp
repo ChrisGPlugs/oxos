@@ -71,6 +71,11 @@ struct VD_SLOT {
 };
 
 XK_PERSIST VD_SAVED SavedVirtualDiscs[VD_SLOTS];
+#if XK_FLASHBOOT
+// FLASHBOOT=1 builds: the OMOS title's disc image in persisted memory (type 'R', MountRamDisc), kept across quick reboots with the mount.
+XK_PERSIST PUCHAR RamDiscData;
+XK_PERSIST ULONG RamDiscLength;
+#endif
 VD_SLOT VirtualDiscSlots[VD_SLOTS];
 PDEVICE_OBJECT VirtualDiscControl;
 volatile LONG VirtualDvdSlot; // the slot (1, 2) that stands in for the drive, 0 = the drive itself
@@ -79,7 +84,7 @@ KEVENT VirtualDiscMountLock;  // mount and unmount, one at a time
 // --- Helpers
 
 bool IsDvdType(UCHAR t) {
-    return t == 'D' || t == 'd';
+    return t == 'D' || t == 'd' || (XK_FLASHBOOT && t == 'R');
 }
 
 NTSTATUS Complete(PIRP Irp, NTSTATUS Status, ULONG_PTR Information = 0) {
@@ -182,6 +187,12 @@ NTSTATUS CciReadBlock(VD_SLOT *s, VD_PART *p, ULONG Block, PUCHAR Out) {
 
 // Image bytes [Offset, Offset + Length) of a slot: whole sectors (the drive's rules).
 NTSTATUS ReadImage(VD_SLOT *s, ULONGLONG Offset, PUCHAR Buffer, ULONG Length) {
+#if XK_FLASHBOOT
+    if (s->Type == 'R') { // in memory: ImageRead checked the range against s->Length
+        memcpy(Buffer, RamDiscData + (ULONG)Offset, Length);
+        return STATUS_SUCCESS;
+    }
+#endif
     if (s->Type == 'd') {
         KeWaitForSingleObject(&s->Lock, Executive, KernelMode, FALSE, nullptr);
         NTSTATUS status = STATUS_SUCCESS;
@@ -376,6 +387,10 @@ NTSTATUS Attach(ULONG n) {
     s->Skip = 0;
     s->Length = 0;
     s->Parts = 0;
+#if XK_FLASHBOOT
+    if (s->Type == 'R')
+        s->Length = RamDiscData ? RamDiscLength & ~(ULONG)(VD_SECTOR - 1) : 0; // no parts: the image is in memory
+#endif
     for (ULONG i = 0; i < saved->Parts && NT_SUCCESS(status); i++) {
         VD_PART *p = &s->Part[i];
         ULONGLONG size;
@@ -624,6 +639,24 @@ void InitVirtualDiscs() {
     io::CreateLink("\\Device\\CdRom1", control);
     io::CreateLink("\\??\\CdRom1:", control);
 }
+
+#if XK_FLASHBOOT
+// The OMOS title's disc image (titles/title_flashboot.cpp): Length bytes at Data, persisted memory the caller keeps, mounted in slot 1 as the console's disc.
+NTSTATUS MountRamDisc(PUCHAR Data, ULONG Length) {
+    KeWaitForSingleObject(&VirtualDiscMountLock, Executive, KernelMode, FALSE, nullptr);
+    Unmount(1);
+    RamDiscData = Data;
+    RamDiscLength = Length;
+    VD_SAVED *saved = &SavedVirtualDiscs[0];
+    memset(saved, 0, sizeof(*saved));
+    saved->Type = 'R';
+    strlcpy(saved->Path[0], "OMOS flash title", sizeof(saved->Path[0])); // for the log only
+    saved->InUse = 1;
+    NTSTATUS status = Attach(1);
+    KeSetEvent(&VirtualDiscMountLock, 0, FALSE);
+    return status;
+}
+#endif
 
 bool HasVirtualDiscFromLastTitle() {
     for (const auto &saved : SavedVirtualDiscs) {
