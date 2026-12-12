@@ -24,6 +24,10 @@ const XK_FATAL_HELP *FatalHelp(ULONG Code);
 // No Dashboard Found (13-20) on a cold boot (spec/oxos_internal/32 §1; boot-only): the fatal error's screen, LED and history, keeping the boot-only pages and
 // the keys, until X is pressed; then it returns, the screen closed, for the File Manager.
 void NoDashboardError(ULONG Code);
+#if XK_FLASHBOOT
+// OMOS (FLASHBOOT=1; boot-only): the title in flash is missing or damaged (codes 42-47). The fatal error's screen and LED, no EEPROM history, then it waits.
+[[noreturn]] void ShowFlashTitleError(ULONG Code);
+#endif
 
 // The bug check screen, drawn into the frame buffer on screen (KeBugCheckEx, interrupts off).
 void ShowBugCheck(ULONG Code, const ULONG_PTR *Parameters);

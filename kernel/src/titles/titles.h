@@ -58,6 +58,13 @@ char *ReadOXOSFile(PCSZ Path, ULONG MaxSize, ULONG Tag, ULONG *Got, NTSTATUS *St
 // The address of the kernel's export Ordinal, or 0 when it has none (titles/title_loader.cpp).
 ULONG KernelExportAddress(ULONG Ordinal);
 bool IsNetbootTitlePage(ULONG pfn);
+#if XK_FLASHBOOT
+// The OMOS title from flash (FLASHBOOT=1, titles/title_flashboot.cpp): the 2BL's record taken at entry, the unpacked disc image's pages held until it is
+// mounted, and the mount (boot-only): 0 once it is the disc, else the error screen's code.
+void ReadFlashTitle();
+bool IsFlashTitlePage(ULONG pfn);
+ULONG MountFlashTitle();
+#endif
 
 // Kernel From Disk (titles/kernel_from_disk.cpp, spec/oxos_internal/54): the flashed kernel hands the console to the OXOS image oxos_settings.ini names; the
 // disk kernel takes the record it is handed (KernelEntry's third argument) at its entry.

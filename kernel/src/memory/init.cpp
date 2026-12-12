@@ -661,6 +661,15 @@ static bool IsTraceRingPage(ULONG) {
 }
 #endif
 
+// FLASHBOOT=1 builds: the OMOS title's disc image, unpacked by the 2BL, is kept until it is mounted (titles/title_flashboot.cpp).
+static bool IsFlashTitlePage([[maybe_unused]] ULONG pfn) {
+#if XK_FLASHBOOT
+    return titles::IsFlashTitlePage(pfn);
+#else
+    return false;
+#endif
+}
+
 // The GPU instance memory: below the top 64 KB of the low 64 MB, and on 128 MB again below the top of the upper half.
 static bool IsGpuInstancePage(ULONG pfn) {
     ULONG inHalf = pfn & (MM_LOW_PAGES - 1);
@@ -717,7 +726,7 @@ void InitMemoryManager(bool QuickReboot) {
     auto allocatable = [&](ULONG pfn) {
         bool low = (pfn >= 1 && pfn < MM_LOW_RESERVED_PFN) || (pfn >= imageEndPfn && pfn <= MM_HIGHEST_CONTIGUOUS_PFN);
         bool upper = pfn >= pageTablesEndPfn && !IsTraceRingPage(pfn);
-        return (low || upper || BootPageFreed(pfn)) && !titles::IsNetbootTitlePage(pfn) && !boot_splash::IsSplashPage(pfn);
+        return (low || upper || BootPageFreed(pfn)) && !titles::IsNetbootTitlePage(pfn) && !boot_splash::IsSplashPage(pfn) && !IsFlashTitlePage(pfn);
     };
     //    On a quick reboot this array is also the live page table for 0x80000000 (the kernel re-enters on its own page directory), so each entry is written
     //    once with its final value: clearing the kernel's own entries first, even briefly, unmaps the code and stack running this loop as soon as a cached
@@ -732,7 +741,7 @@ void InitMemoryManager(bool QuickReboot) {
             pte = (pfn << PAGE_SHIFT) | rw | PTE_PWT | PTE_PCD;
         } else if (!allocatable(pfn)) {
             // Held (contiguous usage): a netbooted title's files and the splash copy until used, the tracer's ring.
-            if (titles::IsNetbootTitlePage(pfn) || boot_splash::IsSplashPage(pfn) || IsTraceRingPage(pfn))
+            if (titles::IsNetbootTitlePage(pfn) || boot_splash::IsSplashPage(pfn) || IsTraceRingPage(pfn) || IsFlashTitlePage(pfn))
                 pte = (pfn << PAGE_SHIFT) | rw;
             if (pfn < imageEndPfn) // the kernel image (.text read-only) and the reserved low pages
                 pte = ((pfn << PAGE_SHIFT) | rw | PTE_PERSIST) & ((pfn >= 0x10 && pfn < textEndPfn) ? ~PTE_WRITE : ~0u);
