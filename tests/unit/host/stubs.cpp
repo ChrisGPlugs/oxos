@@ -202,4 +202,10 @@ namespace xk::titles {
 bool IsNetbootTitlePage(ULONG) {
     return false;
 }
+#if XK_FLASHBOOT
+// titles/title_flashboot.cpp (FLASHBOOT=1): no OMOS title from flash in host tests either.
+bool IsFlashTitlePage(ULONG) {
+    return false;
+}
+#endif
 } // namespace xk::titles
