@@ -8,6 +8,9 @@
 //     XboxDev/cromwell at build time, and the retail certificate key.
 #include "bl.h"
 #include <inflate/inflate.h>
+#if XK_FLASHBOOT
+#include "sha256.h"
+#endif
 
 using oxos::inflate::Inflate;
 using oxos::inflate::Inflater;
@@ -629,6 +632,84 @@ static void BlCopySplash(ULONG Bank) {
     record[2] = size;
 }
 
+#if XK_FLASHBOOT
+// --- The OMOS title from flash (FLASHBOOT=1; OMOS's tools/omos_pack.py writes it)
+// On an OpenXenium the boot bank (flash 0x180000, 256 KiB, I/O register 0xEF = 1) holds this image and bank 2 (flash 0x100000, 512 KiB, 0xEF = 2) the OMOS
+// title: a 64-byte header ('OMOS', version 1, header size 64, packed size, unpacked size, SHA-256 of the packed bytes), then the title's disc image (XISO) as a
+// raw deflate stream. The 2BL switches to bank 2 only to copy the header and packed bytes into RAM, switches back to the boot bank, then checks and unpacks
+// them: the kernel never reads flash (reading it while the kernel ran changed RAM on a Modxo, BlCopySplash), and the chip stays on its power-on bank. The
+// record at FLASH_TITLE_RECORD tells the kernel what came of it (titles/title_flashboot.cpp).
+constexpr unsigned short XENIUM_LED_ID = 0xEE, XENIUM_BANK = 0xEF; // 0xEE reads 0x55 on a Xenium; 0xEF bits 0-3: the bank
+constexpr UCHAR XENIUM_ID = 0x55, XENIUM_BOOT_BANK = 1, XENIUM_TITLE_BANK = 2;
+constexpr ULONG FLASH_TITLE_WINDOW = 0xFFF80000;                    // bank 2's first byte: its 512 KiB repeat through the 16 MiB flash window
+constexpr ULONG FLASH_TITLE_BANK_SIZE = 0x80000, FLASH_TITLE_HEADER = 64, FLASH_TITLE_MAGIC = 0x534F4D4F; // 'OMOS'
+constexpr ULONG FLASH_TITLE_STAGING = 0x00C40000;                   // the packed copy: after the splash copy's room, free while the 2BL runs
+constexpr ULONG FLASH_TITLE_RAM = 0x00800000, FLASH_TITLE_RAM_MAX = 0x400000; // the unpacked disc image: 0x800000-0xBFFFFF, as netboot's download
+constexpr ULONG FLASH_TITLE_RECORD = 0x23A0, FLASH_TITLE_RECORD_MAGIC = 0x54464D4F; // 'OMFT', status, physical address, size
+enum : ULONG {
+    FLASH_TITLE_GOOD = 1,      // unpacked at FLASH_TITLE_RAM
+    FLASH_TITLE_NO_XENIUM = 2, // no Xenium answered on 0xEE
+    FLASH_TITLE_EMPTY = 3,     // bank 2 holds no OMOS header
+    FLASH_TITLE_BAD_HEADER = 4,
+    FLASH_TITLE_BAD_HASH = 5,
+    FLASH_TITLE_BAD_DATA = 6,  // the deflate stream did not unpack to the size the header gives
+};
+
+// The 64-byte header at the start of bank 2 (little-endian).
+struct FLASH_TITLE_HEADER_FIELDS {
+    ULONG Magic;
+    unsigned short Version, HeaderSize;
+    ULONG PackedSize, UnpackedSize;
+    UCHAR Sha256[32];
+    UCHAR Reserved[16];
+};
+static_assert(sizeof(FLASH_TITLE_HEADER_FIELDS) == FLASH_TITLE_HEADER);
+
+static ULONG BlCheckFlashTitle() {
+    if (BlIn8(XENIUM_LED_ID) != XENIUM_ID)
+        return FLASH_TITLE_NO_XENIUM;
+    BlOut8(XENIUM_BANK, XENIUM_TITLE_BANK);
+    auto from = (const volatile UCHAR *)FLASH_TITLE_WINDOW;
+    auto staging = (UCHAR *)FLASH_TITLE_STAGING;
+    for (ULONG i = 0; i < FLASH_TITLE_HEADER; i++)
+        staging[i] = from[i];
+    auto header = (const FLASH_TITLE_HEADER_FIELDS *)staging;
+    ULONG packed = header->PackedSize;
+    bool sane = header->Magic == FLASH_TITLE_MAGIC && header->Version == 1 && header->HeaderSize == FLASH_TITLE_HEADER &&
+                packed <= FLASH_TITLE_BANK_SIZE - FLASH_TITLE_HEADER;
+    if (sane) {
+        for (ULONG i = FLASH_TITLE_HEADER; i < FLASH_TITLE_HEADER + packed; i++)
+            staging[i] = from[i];
+    }
+    BlOut8(XENIUM_BANK, XENIUM_BOOT_BANK);
+    if (header->Magic != FLASH_TITLE_MAGIC)
+        return FLASH_TITLE_EMPTY;
+    if (!sane || !header->UnpackedSize || header->UnpackedSize > FLASH_TITLE_RAM_MAX || header->UnpackedSize % 0x800)
+        return FLASH_TITLE_BAD_HEADER;
+    UCHAR digest[32];
+    xk_sha256::Hash(staging + FLASH_TITLE_HEADER, packed, digest);
+    for (int i = 0; i < 32; i++) {
+        if (digest[i] != header->Sha256[i])
+            return FLASH_TITLE_BAD_HASH;
+    }
+    Inflater s = {staging + FLASH_TITLE_HEADER, packed, 0, 0, 0, (UCHAR *)FLASH_TITLE_RAM, header->UnpackedSize, 0, false};
+    if (!Inflate(s) || s.OutPos != header->UnpackedSize)
+        return FLASH_TITLE_BAD_DATA;
+    return FLASH_TITLE_GOOD;
+}
+
+// Copies, checks and unpacks the title, and writes the record. After the 2BL's last read of the boot bank.
+static void BlCopyFlashTitle() {
+    auto record = (volatile ULONG *)FLASH_TITLE_RECORD;
+    ULONG status = BlCheckFlashTitle();
+    record[1] = status;
+    record[2] = FLASH_TITLE_RAM;
+    record[3] = status == FLASH_TITLE_GOOD ? ((const FLASH_TITLE_HEADER_FIELDS *)FLASH_TITLE_STAGING)->UnpackedSize : 0;
+    record[0] = FLASH_TITLE_RECORD_MAGIC;
+    BlPost(status == FLASH_TITLE_GOOD ? 0x24 : 0xE4);
+}
+#endif
+
 // --- The GPU's memory interface settings
 
 // The GPU's memory interface settings (NV2A 0x10B0-0x10E8), as the X-codes write them, in their order. On some cold boots some of them read other values when
@@ -769,6 +850,9 @@ extern "C" [[noreturn]] void BlMain() {
         BlFail(0xE1);
     BlPost(0x21);
     memcpy(BlKeys, (const void *)(bank + payload->KeysOffset), payload->KeysSize);
+#if XK_FLASHBOOT
+    BlCopyFlashTitle(); // the boot bank is not read after this
+#endif
 
     auto pd = (volatile ULONG *)PAGE_DIRECTORY;
     for (ULONG i = 0; i < 1024; i++)
