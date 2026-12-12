@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // The OMOS title from flash (FLASHBOOT=1 builds; OMOS: an HDD-less bank manager for OpenXenium modchips, on OXOS). The 2BL copies the title from the
 // Xenium's flash bank 2, checks it and unpacks its disc image (XISO) into RAM, and leaves a record (boot/bl.cpp, BlCopyFlashTitle). At entry the kernel takes
 // the record; the memory manager keeps the image's pages off the free lists; the title-launch thread copies the image into persisted memory, mounts it as the

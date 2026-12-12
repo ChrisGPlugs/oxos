@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // SHA-256 (FIPS 180-4) for the 2BL: the OMOS flash boot (FLASHBOOT=1, bl.cpp BlCopyFlashTitle) checks the title it copies from flash with it. One call over
 // a buffer in RAM; small rather than fast (the title is at most 512 KiB).
 #pragma once
