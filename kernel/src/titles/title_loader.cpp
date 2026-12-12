@@ -298,6 +298,18 @@ static NTSTATUS MediaFlags(HANDLE file, ULONG *flags) {
         *flags = 2;
         return STATUS_SUCCESS;
     }
+#if XK_FLASHBOOT
+    // OMOS's title disc (its own device, not \Device\CdRom0): a disc image too.
+    PFILE_OBJECT fo;
+    if (NT_SUCCESS(ObReferenceObjectByHandle(file, &IoFileObjectType, (PVOID *)&fo))) {
+        bool ram = storage::IsRamDiscDevice(fo->DeviceObject);
+        ObfDereferenceObject(fo);
+        if (ram) {
+            *flags = 2;
+            return STATUS_SUCCESS;
+        }
+    }
+#endif
     ULONG in[6] = {}, out[6] = {};
     status = NtDeviceIoControlFile(file, nullptr, nullptr, nullptr, &iosb, 0x335140 /*IOCTL_DVD_READ_STRUCTURE*/, in, sizeof(in), out, sizeof(out));
     if (status == (NTSTATUS)0xC0000014) { // not a DVD
@@ -517,8 +529,10 @@ constexpr char STOCK_DASHBOARD[] = "\\Device\\Harddisk0\\Partition2\\xboxdash.xb
 // Safe mode's dashboard (B held at power-on): the OXOS Boot Manager, before the Xbox dashboard (spec/oxos_internal/54 §12.2).
 constexpr char BOOT_MANAGER[] = "\\Device\\Harddisk0\\Partition2\\OXOS\\apps\\oxos_boot_manager.xbe";
 #if XK_FLASHBOOT
-// OMOS (FLASHBOOT=1): the title from flash, on the disc image its boot mounts (titles/title_flashboot.cpp); D: is the disc (its first 14 characters).
-constexpr char FLASH_TITLE_XBE[] = "\\Device\\CdRom0\\default.xbe";
+// OMOS (FLASHBOOT=1): the title from flash, on the disc image its boot mounts as its own device (titles/title_flashboot.cpp); D: is that device.
+constexpr char FLASH_TITLE_XBE[] = "\\Device\\Virtual0\\Image1\\default.xbe";
+constexpr ULONG FLASH_TITLE_FOLDER = sizeof(storage::RAM_DISC_DEVICE) - 1; // D:: the device's name, FLASH_TITLE_XBE's start
+static_assert(__builtin_memcmp(FLASH_TITLE_XBE, storage::RAM_DISC_DEVICE, FLASH_TITLE_FOLDER) == 0);
 #endif
 
 // The launch data page's layout (one 4 KB page; the fields the kernel reads).
@@ -538,8 +552,8 @@ static_assert(sizeof(LAUNCH_DATA_PAGE) == 0x1000);
 static void LaunchDashboard() {
 #if XK_FLASHBOOT
     // OMOS (FLASHBOOT=1): the title from flash, mounted as the disc at the cold boot, is the dashboard.
-    if (storage::IsDvdImageMounted()) {
-        io::CreateLink("\\??\\D:", "\\Device\\CdRom0");
+    if (storage::IsRamDiscMounted()) {
+        io::CreateLink("\\??\\D:", storage::RAM_DISC_DEVICE);
         if (NT_SUCCESS(LoadImage(FLASH_TITLE_XBE, TRUE)))
             return;
     }
@@ -1034,7 +1048,7 @@ void LaunchAtColdBoot() {
     // disk); the error screen when there is no good title. Before the previous-boot check: an OMOS error screen must not stop the next boot.
     if (ULONG code = MountFlashTitle())
         user_interface::ShowFlashTitleError(code);
-    NTSTATUS loaded = LoadFromFolder(FLASH_TITLE_XBE, 14, false);
+    NTSTATUS loaded = LoadFromFolder(FLASH_TITLE_XBE, FLASH_TITLE_FOLDER, false);
     XK_SERIAL("flashboot: launch %s: %#lx\n", FLASH_TITLE_XBE, loaded);
     if (!NT_SUCCESS(loaded))
         user_interface::ShowFlashTitleError(user_interface::OMOS_NOT_STARTED);
