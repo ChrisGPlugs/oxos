@@ -57,9 +57,9 @@ static ULONG FatalDetails(ULONG Code, char (*lines)[XK_FATAL_LINE + 1]) {
         else
             snprintf(lines[n++], sizeof(lines[0]), "Disk status: 0x%02X", hardware::ide::DiskLastStatus);
 #if XK_FLASHBOOT
-    } else if (Code >= 44 && Code <= 47) {
+    } else if (Code >= OMOS_BAD_HEADER && Code <= OMOS_NOT_STARTED) {
         static const char *const what[] = {"Header not valid", "SHA-256 does not match", "Data does not unpack", "Title did not start"};
-        snprintf(lines[n++], sizeof(lines[0]), "%s (code %lu)", what[Code - 44], Code);
+        snprintf(lines[n++], sizeof(lines[0]), "%s (code %lu)", what[Code - OMOS_BAD_HEADER], Code);
 #endif
     } else if (Code > 13 && Code < 20) {
         snprintf(lines[n++], sizeof(lines[0]), "Dashboard launch reason: %lu", Code - 13);

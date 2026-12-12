@@ -43,6 +43,21 @@ picture a TV shows. A unit test (`tests/unit/test_fatal.cpp`) checks every code'
 
 OXOS never raises 5 (non-secure disk, spec/stock/05 "Policy differences") or 10–12 (no DVD drive is allowed).
 
+### 2.1 OMOS's codes: 80–89 (`FLASHBOOT=1` builds only)
+OMOS's boot kernel (an HDD-less bank manager for OpenXenium modchips, `make -C kernel flashboot`) has its own range, 80–89, which no stock code (0–21) and
+no OXOS code uses: a new OXOS code goes anywhere else under 100 (two large digits), and OMOS's new codes stay inside 80–89 (`OMOS_*`,
+`kernel/src/user_interface/user_interface.h`). These screens write no EEPROM error history and do not wipe the keys (`ShowFlashTitleError`).
+
+| Code | Title | Raised when (the 2BL's status, `boot/bl.cpp`) | Details |
+|---|---|---|---|
+| 80 | No Xenium Found | port 0xEE does not read 0x55 (2) | |
+| 81 | No OMOS Title in Flash | bank 2 does not start with the OMOS header's magic (3) | |
+| 82 | OMOS Title Damaged | the header's sizes or version are out of range (4), or the 2BL's record is not one the kernel trusts | Header not valid |
+| 83 | OMOS Title Damaged | the title's SHA-256 does not match (5) | SHA-256 does not match |
+| 84 | OMOS Title Damaged | the title does not unpack (6) | Data does not unpack |
+| 85 | OMOS Title Damaged | no memory for the disc, its mount failed, or `default.xbe` did not load | Title did not start |
+| 86–89 | | kept for OMOS | |
+
 ## 3. Bug check screen
 `KeBugCheckEx` records the bug check (CMOS, serial, `KiBugCheckData`) and then calls `user_interface::ShowBugCheck`, with interrupts off. Nothing can be
 allocated then, so it takes over the frame buffer being scanned out (the CRTC start, NV2A 0x600800), which is a title's or the splash's:

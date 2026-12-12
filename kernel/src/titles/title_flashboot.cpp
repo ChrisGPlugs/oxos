@@ -58,11 +58,12 @@ static void ReleaseFlashTitlePages() {
 }
 
 // The image copied into persisted memory (it stays the disc across quick reboots) and mounted as the disc: the fatal-screen code for what went wrong, 0 when
-// it is mounted. Codes 42-46: the 2BL's status + 40 (no Xenium, no title, damaged title); 47: no memory or the mount failed.
+// it is mounted: OMOS_NO_XENIUM .. OMOS_BAD_DATA from the 2BL's status (2-6), OMOS_NOT_STARTED when there is no memory or the mount failed.
 ULONG MountFlashTitle() {
     if (FlashTitleStatus != STATUS_GOOD) {
         XK_SERIAL("flashboot: no title (2BL status %lu)\n", FlashTitleStatus);
-        return FlashTitleStatus >= 2 && FlashTitleStatus <= STATUS_HIGHEST ? 40 + FlashTitleStatus : 44;
+        return FlashTitleStatus >= 2 && FlashTitleStatus <= STATUS_HIGHEST ? user_interface::OMOS_NO_XENIUM + FlashTitleStatus - 2
+                                                                           : user_interface::OMOS_BAD_HEADER;
     }
     ULONG size = FlashTitleSize;
     auto copy = (PUCHAR)MmAllocateContiguousMemory(size);
@@ -77,7 +78,7 @@ ULONG MountFlashTitle() {
         return 0;
     if (copy)
         MmFreeContiguousMemory(copy);
-    return 47;
+    return user_interface::OMOS_NOT_STARTED;
 }
 
 #pragma code_seg()

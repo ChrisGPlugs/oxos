@@ -25,7 +25,15 @@ const XK_FATAL_HELP *FatalHelp(ULONG Code);
 // the keys, until X is pressed; then it returns, the screen closed, for the File Manager.
 void NoDashboardError(ULONG Code);
 #if XK_FLASHBOOT
-// OMOS (FLASHBOOT=1; boot-only): the title in flash is missing or damaged (codes 42-47). The fatal error's screen and LED, no EEPROM history, then it waits.
+// OMOS's own fatal error codes (FLASHBOOT=1 builds, spec/oxos_internal/29 §2.1): 80-89, a range no stock (0-21) or OXOS code uses, so neither can clash.
+constexpr ULONG OMOS_ERROR_FIRST = 80, OMOS_ERROR_LAST = 89;
+constexpr ULONG OMOS_NO_XENIUM = 80;     // 0xEE does not read 0x55
+constexpr ULONG OMOS_NO_TITLE = 81;      // bank 2 holds no OMOS header
+constexpr ULONG OMOS_BAD_HEADER = 82;    // the header's fields are out of range
+constexpr ULONG OMOS_BAD_HASH = 83;      // the title's SHA-256 does not match
+constexpr ULONG OMOS_BAD_DATA = 84;      // the title does not unpack, or the 2BL's record is not trusted
+constexpr ULONG OMOS_NOT_STARTED = 85;   // no memory for the disc, the mount failed, or default.xbe did not load
+// OMOS (FLASHBOOT=1; boot-only): the title in flash is missing or damaged (OMOS_*). The fatal error's screen and LED, no EEPROM history, then it waits.
 [[noreturn]] void ShowFlashTitleError(ULONG Code);
 #endif
 
