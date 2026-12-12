@@ -43,8 +43,12 @@ void RestoreVirtualDiscMounts();
 // title ends with a quick reboot that asks for nothing, so an image left mounted does not become the disc the next title falls back to.
 void UnmountVirtualDiscs();
 #if XK_FLASHBOOT
-// FLASHBOOT=1 builds: Length bytes of an Xbox disc image (XISO) at Data, persisted memory kept by the caller, mounted as the console's disc (virtual_disc.cpp).
+// FLASHBOOT=1 builds: Length bytes of an Xbox disc image (XISO) at Data, persisted contiguous memory the disc owns from then on (freed when it is unmounted,
+// or when the mount fails), mounted in slot 1 as its own device (virtual_disc.cpp); the DVD drive stays \Device\CdRom0.
+constexpr char RAM_DISC_DEVICE[] = "\\Device\\Virtual0\\Image1";
 NTSTATUS MountRamDisc(PUCHAR Data, ULONG Length);
+bool IsRamDiscMounted();
+bool IsRamDiscDevice(PDEVICE_OBJECT Device); // a file on the mounted RAM disc (the title loader's media check)
 #endif
 // Whether the title that ran last mounted an image (an attach XBE that then quick-reboots into it, spec/oxos_internal/16 §5), and the title launcher's
 // reset of that mark as it enters the next title.
