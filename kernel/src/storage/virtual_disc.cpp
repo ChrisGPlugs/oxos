@@ -72,7 +72,8 @@ struct VD_SLOT {
 
 XK_PERSIST VD_SAVED SavedVirtualDiscs[VD_SLOTS];
 #if XK_FLASHBOOT
-// FLASHBOOT=1 builds: the OMOS title's disc image in persisted memory (type 'R', MountRamDisc), kept across quick reboots with the mount.
+// FLASHBOOT=1 builds: the OMOS title's disc image in persisted memory (type 'R', MountRamDisc), kept across quick reboots with the mount and freed when it
+// is unmounted. Its own device (\Device\Virtual0\Image1, RAM_DISC_DEVICE): it does not stand in for \Device\CdRom0, so the DVD drive stays usable.
 XK_PERSIST PUCHAR RamDiscData;
 XK_PERSIST ULONG RamDiscLength;
 #endif
@@ -84,8 +85,21 @@ KEVENT VirtualDiscMountLock;  // mount and unmount, one at a time
 // --- Helpers
 
 bool IsDvdType(UCHAR t) {
-    return t == 'D' || t == 'd' || (XK_FLASHBOOT && t == 'R');
+    return t == 'D' || t == 'd';
 }
+
+#if XK_FLASHBOOT
+// The RAM disc's memory back to the system (its slot is unmounted, or its mount failed).
+void FreeRamDisc() {
+    if (!RamDiscData)
+        return;
+    MmPersistContiguousMemory(RamDiscData, RamDiscLength, FALSE);
+    MmFreeContiguousMemory(RamDiscData);
+    XK_SERIAL("vd: RAM disc freed (%#lx bytes)\n", RamDiscLength);
+    RamDiscData = nullptr;
+    RamDiscLength = 0;
+}
+#endif
 
 NTSTATUS Complete(PIRP Irp, NTSTATUS Status, ULONG_PTR Information = 0) {
     Irp->IoStatus.Status = Status;
@@ -322,9 +336,17 @@ NTSTATUS ImageControl(VD_SLOT *s, PIRP Irp) {
 
 void Unmount(ULONG n) {
     VD_SLOT *s = &VirtualDiscSlots[n - 1];
+#if XK_FLASHBOOT
+    bool ram = SavedVirtualDiscs[n - 1].InUse && SavedVirtualDiscs[n - 1].Type == 'R'; // its memory goes once nothing reads it
+#endif
     SavedVirtualDiscs[n - 1].InUse = 0;
-    if (!s->Mounted)
+    if (!s->Mounted) {
+#if XK_FLASHBOOT
+        if (ram)
+            FreeRamDisc();
+#endif
         return;
+    }
     s->Mounted = FALSE;
     if (VirtualDvdSlot == (LONG)n) {
         ULONG other = 3 - n;
@@ -353,6 +375,10 @@ void Unmount(ULONG n) {
     s->Block = nullptr;
     memset(s->Part, 0, sizeof(s->Part));
     s->Parts = 0;
+#if XK_FLASHBOOT
+    if (ram) // after the wait above: no request reads it any more
+        FreeRamDisc();
+#endif
     XK_SERIAL("vd: slot %lu unmounted\n", n);
 }
 
@@ -642,7 +668,8 @@ void InitVirtualDiscs() {
 }
 
 #if XK_FLASHBOOT
-// The OMOS title's disc image (titles/title_flashboot.cpp): Length bytes at Data, persisted memory the caller keeps, mounted in slot 1 as the console's disc.
+// The OMOS title's disc image (titles/title_flashboot.cpp): Length bytes at Data, persisted contiguous memory the disc then owns (freed by its unmount, or
+// here when the mount fails), mounted in slot 1 as its own device, RAM_DISC_DEVICE.
 NTSTATUS MountRamDisc(PUCHAR Data, ULONG Length) {
     KeWaitForSingleObject(&VirtualDiscMountLock, Executive, KernelMode, FALSE, nullptr);
     Unmount(1);
@@ -654,8 +681,20 @@ NTSTATUS MountRamDisc(PUCHAR Data, ULONG Length) {
     strlcpy(saved->Path[0], "OMOS flash title", sizeof(saved->Path[0])); // for the log only
     saved->InUse = 1;
     NTSTATUS status = Attach(1);
+    if (!NT_SUCCESS(status))
+        FreeRamDisc();
     KeSetEvent(&VirtualDiscMountLock, 0, FALSE);
     return status;
+}
+
+// Whether the OMOS title's disc is mounted (the title loader starts its default.xbe as the dashboard).
+bool IsRamDiscMounted() {
+    return VirtualDiscSlots[0].Mounted && VirtualDiscSlots[0].Type == 'R';
+}
+
+bool IsRamDiscDevice(PDEVICE_OBJECT Device) {
+    PDEVICE_OBJECT disc = VirtualDiscSlots[0].Device; // a file object names the disc's device or the volume mounted on it
+    return Device && IsRamDiscMounted() && disc && (Device == disc || Device == disc->MountedOrSelfDevice);
 }
 #endif
 
