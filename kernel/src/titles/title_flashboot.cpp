@@ -1,7 +1,8 @@
 // The OMOS title from flash (FLASHBOOT=1 builds; OMOS: an HDD-less bank manager for OpenXenium modchips, on OXOS). The 2BL copies the title from the
 // Xenium's flash bank 2, checks it and unpacks its disc image (XISO) into RAM, and leaves a record (boot/bl.cpp, BlCopyFlashTitle). At entry the kernel takes
 // the record; the memory manager keeps the image's pages off the free lists; the title-launch thread copies the image into persisted memory, mounts it as the
-// disc (storage::MountRamDisc: \Device\CdRom0 then serves it) and starts \Device\CdRom0\default.xbe as the first title, with no hard disk needed. A missing or
+// disc (storage::MountRamDisc: its own device, storage::RAM_DISC_DEVICE, so the DVD drive stays usable) and starts its default.xbe as the first title, with no
+// hard disk needed. A missing or
 // damaged title shows an error screen. Nothing here reads flash or C:\OXOS.
 #include <titles/titles.h>
 
@@ -72,13 +73,9 @@ ULONG MountFlashTitle() {
         MmPersistContiguousMemory(copy, size, TRUE);
     }
     ReleaseFlashTitlePages();
-    NTSTATUS status = copy ? storage::MountRamDisc(copy, size) : STATUS_INSUFFICIENT_RESOURCES;
+    NTSTATUS status = copy ? storage::MountRamDisc(copy, size) : STATUS_INSUFFICIENT_RESOURCES; // the disc owns copy now, mounted or not
     XK_SERIAL("flashboot: title disc %#lx bytes at %p: %#lx\n", size, copy, status);
-    if (NT_SUCCESS(status))
-        return 0;
-    if (copy)
-        MmFreeContiguousMemory(copy);
-    return user_interface::OMOS_NOT_STARTED;
+    return NT_SUCCESS(status) ? 0 : user_interface::OMOS_NOT_STARTED;
 }
 
 #pragma code_seg()
