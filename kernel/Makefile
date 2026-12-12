@@ -66,6 +66,12 @@ NETBOOT ?= 0
 # make mcpx_dump builds that payload image.
 MCPX_DUMP ?= 0
 NETBOOT_IP ?= 192.168.1.222
+# FLASHBOOT=1 (OMOS, an HDD-less modchip OS on OXOS): the 2BL copies an OMOS title from the OpenXenium's flash bank 2 into RAM, and the kernel boots it from
+# RAM as its first title, with no hard disk needed and no C:\OXOS settings read. Its own BUILD directory, as for NETBOOT (make flashboot does). Not with NETBOOT.
+FLASHBOOT ?= 0
+ifeq ($(FLASHBOOT)$(NETBOOT),11)
+$(error FLASHBOOT=1 and NETBOOT=1 cannot be combined)
+endif
 comma := ,
 SERIAL ?= $(if $(filter 1,$(SELFTEST) $(TRACE_IMPORTS)),1,0)
 # STATEDUMP=1: print the machine-state probe (tools/statedump) on the debug serial port at the end of start-up, for comparing the set-up with a reference
@@ -126,6 +132,8 @@ CXXFLAGS += -I$(ROOT)/shared -DOXOS_KERNEL
 CXXFLAGS += $(if $(filter 0,$(SELFTEST)),,-I$(ROOT)/tests/kernel_self_tests)
 # The netboot address: the upload server's own when DHCP does not answer (network/ip.cpp).
 CXXFLAGS += -DXK_NETBOOT_IP=$(subst .,$(comma),$(NETBOOT_IP))
+# OMOS flash boot (FLASHBOOT=1): the kernel's half (titles/title_flashboot.cpp).
+CXXFLAGS += -DXK_FLASHBOOT=$(FLASHBOOT)
 LDFLAGS := /DRIVER /NODEFAULTLIB /ENTRY:KernelEntry /SUBSYSTEM:NATIVE /BASE:0x80010000 /FIXED \
            /ALIGN:0x20 /FILEALIGN:0x20 /MERGE:.rdata=.text /MERGE:.bss=.data /SAFESEH:NO \
            /SECTION:.xka,D /SECTION:.xkb,D \
@@ -284,7 +292,7 @@ OBJCOPY         := $(if $(LLVM),$(LLVM_DIR)llvm-objcopy,$(firstword $(shell comm
 GNU_OBJCOPY     := objcopy
 BOOT_FLAGS := --target=i386-unknown-none-elf -march=pentium -mno-sse -mno-mmx -ffreestanding -fno-exceptions \
               -fno-rtti -fno-builtin -fno-pic -fno-stack-protector -nostdlib -O2 -Wall -Wextra -Werror -Isrc -I$(ROOT)/shared \
-              $(if $(filter 1,$(MCPX16)),-DMCPXREVD5) -DXK_NETBOOT=$(NETBOOT) -DXK_MCPX_DUMP=$(MCPX_DUMP) -DXK_XCODE_ENTRY_SNAPSHOT=$(SERIAL) \
+              $(if $(filter 1,$(MCPX16)),-DMCPXREVD5) -DXK_NETBOOT=$(NETBOOT) -DXK_FLASHBOOT=$(FLASHBOOT) -DXK_MCPX_DUMP=$(MCPX_DUMP) -DXK_XCODE_ENTRY_SNAPSHOT=$(SERIAL) \
               -DXK_NETBOOT_IP=$(subst .,$(comma),$(NETBOOT_IP))
 BOOT := $(BUILD)/boot
 
@@ -319,7 +327,7 @@ $(BOOT)/reset.bin: boot/reset.S $(COMPILER_STAMP)
 
 # The 2BL: start.S and bl.cpp, and in NETBOOT=1 images netboot.cpp (the network boot).
 BL_NETBOOT := $(if $(filter 1,$(NETBOOT)),$(BOOT)/netboot.o)
-$(BOOT)/bl.bin: boot/start.S boot/bl.cpp boot/bl.h boot/netboot.cpp boot/bl.ld boot/inflate.h $(ROOT)/shared/network/network_card.h $(COMPILER_STAMP)
+$(BOOT)/bl.bin: boot/start.S boot/bl.cpp boot/bl.h boot/netboot.cpp boot/bl.ld boot/inflate.h boot/sha256.h $(ROOT)/shared/network/network_card.h $(COMPILER_STAMP)
 	@mkdir -p $(dir $@)
 	$(CC) $(BOOT_FLAGS) -c boot/start.S -o $(BOOT)/start.o
 	$(CXX) $(BOOT_FLAGS) -std=c++23 -c boot/bl.cpp -o $(BOOT)/bl.o
@@ -410,6 +418,14 @@ release_zip: $(XODK_READY) $(XODK_DASH_XBE)
 NETBOOT_BUILD := $(OUT)/netboot
 netboot:
 	$(MAKE) BUILD=$(NETBOOT_BUILD) NETBOOT=1 SERIAL=1 SELFTEST=0 $(NETBOOT_BUILD)/bios_256k.bin $(NETBOOT_BUILD)/bios.bin
+
+# OMOS's boot bank (FLASHBOOT=1): the 256 KiB image for the OpenXenium's boot bank, which boots the OMOS title from flash bank 2; flashboot_serial is the same
+# with the debug serial port.
+FLASHBOOT_BUILD := $(OUT)/flashboot
+flashboot:
+	$(MAKE) BUILD=$(FLASHBOOT_BUILD) FLASHBOOT=1 SERIAL=0 SELFTEST=0 $(FLASHBOOT_BUILD)/bios_256k.bin
+flashboot_serial:
+	$(MAKE) BUILD=$(FLASHBOOT_BUILD)_serial FLASHBOOT=1 SERIAL=1 SELFTEST=0 $(FLASHBOOT_BUILD)_serial/bios_256k.bin
 
 # The MCPX ROM dumper's payload (tools/mcpx_dump/README.md): a netboot image whose 2BL also sends the boot ROM.
 MCPX_DUMP_BUILD := $(OUT)/mcpx_dump
@@ -984,4 +1000,4 @@ run_stock: $(PLAY_FETCH)
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test_crash_dump test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_usb test_memory test_gdb test_gdb_extension test_gdb_network regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher apps xodk_dash oxos_boot_video oxos_boot_manager oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug
+.PHONY: all bios bios_256k release netboot flashboot flashboot_serial mcpx_dump image_test run_image_test hdd_image test_crash_dump test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_usb test_memory test_gdb test_gdb_extension test_gdb_network regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher apps xodk_dash oxos_boot_video oxos_boot_manager oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug
