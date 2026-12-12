@@ -45,7 +45,7 @@ inner() {
     exec "$BUILD/oxos_unit_tests" "$@"
 }
 
-if [ "${OXOS_UNIT_INNER:-}" = 1 ] || { [ -d /usr/src/googletest ] && echo 'int main(){}' | clang++ -m32 -x c++ - -o /dev/null 2>/dev/null; }; then
+if [ "${OXOS_UNIT_INNER:-}" = 1 ] || { [ -d /usr/src/googletest ] && echo 'int main(){}' | "${LLVM_DIR}clang++" -m32 -x c++ - -o /dev/null 2>/dev/null; }; then # the same clang the build uses
     inner "$@"
 fi
 # The image is tagged with its Dockerfile's hash, so a changed Dockerfile builds a new one.
