@@ -1041,7 +1041,7 @@ void LaunchAtColdBoot() {
     NTSTATUS loaded = LoadFromFolder(FLASH_TITLE_XBE, 14, false);
     XK_SERIAL("flashboot: launch %s: %#lx\n", FLASH_TITLE_XBE, loaded);
     if (!NT_SUCCESS(loaded))
-        user_interface::ShowFlashTitleError(47);
+        user_interface::ShowFlashTitleError(user_interface::OMOS_NOT_STARTED);
     TitleLaunched = 1;
     return;
 #endif
