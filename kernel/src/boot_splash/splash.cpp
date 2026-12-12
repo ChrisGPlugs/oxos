@@ -50,11 +50,13 @@ ULONG HandedScreenPhysical, HandedScreenBytes;
 
 // The hint, small and grey, centred at the bottom inside the part of the picture a TV shows: (X) = File Manager    (B) = Safe Mode (the buttons held at
 // power-on; safe mode starts the OXOS Boot Manager, spec/oxos_internal/54 §12.2). No version: XODK Dash and the Boot Manager show it (user, 2026-12-05).
-constexpr ULONG LABEL_SCALE = 2, LABEL_MARGIN = 40, LABEL_COLOR = 0x707070;
-constexpr ULONG HINT_Y = SPLASH_H - LABEL_MARGIN - 7 * LABEL_SCALE;
-static void DrawSplashLabel(ULONG *img) {
+[[maybe_unused]] constexpr ULONG LABEL_SCALE = 2, LABEL_MARGIN = 40, LABEL_COLOR = 0x707070;
+[[maybe_unused]] constexpr ULONG HINT_Y = SPLASH_H - LABEL_MARGIN - 7 * LABEL_SCALE;
+static void DrawSplashLabel([[maybe_unused]] ULONG *img) {
+#if !XK_FLASHBOOT // OMOS's boot kernel (FLASHBOOT=1) takes neither button: no hint
     // X and B drawn as buttons (DrawText: two spaces on each side); the two spaces at the end balance the two at the start.
     graphics::DrawCentredText(img, HINT_Y, "  X  = File Manager      B  = Safe Mode  ", LABEL_SCALE, LABEL_COLOR);
+#endif
 }
 
 // The line above the hint (ShowSplashLine), drawn as a toast is (the frame, the padding: toasts/toast_layout.h; the user's colours, toasts::ToastLook; its
