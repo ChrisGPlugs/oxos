@@ -9,6 +9,9 @@
 #include <crypto/crypto.h>
 #include <titles/titles.h>
 #include <hardware/ide/ide.h>
+#if XK_FLASHBOOT
+#include <hardware/ide/disk_detect_limits.h> // OMOS: the disk detection's budget
+#endif
 #include <storage/storage.h>
 
 // The disk's exported variables (spec/stock/04 §4): outside the namespace, with the names titles import. What the cold boot's IDENTIFY found is kept across
@@ -501,15 +504,15 @@ void ComputeDiskPassword(PUCHAR Password) {
 // --- The cold boot's disk start-up: boot-only (spec/oxos_internal/18 §2). A quick reboot sends the disk no command (InitDisk).
 #pragma code_seg(".xkb")
 
-static bool DiskCommand(UCHAR command, UCHAR features, UCHAR count) {
+static bool DiskCommand(UCHAR command, UCHAR features, UCHAR count, ULONG ReadyUs = 1000000, ULONG DoneUs = 5000000) {
     outb(IDE_DRIVE, 0xE0);
-    if (!WaitForIdeStatus(IDE_STATUS_BSY, 0, 1000000))
+    if (!WaitForIdeStatus(IDE_STATUS_BSY, 0, ReadyUs))
         return false;
     outb(IDE_FEATURES, features);
     outb(IDE_COUNT, count);
     outb(IDE_COMMAND, command);
     KeStallExecutionProcessor(1);
-    return WaitForIdeStatus(IDE_STATUS_BSY, 0, 5000000) && !(inb(IDE_ALT_STATUS) & IDE_STATUS_ERR);
+    return WaitForIdeStatus(IDE_STATUS_BSY, 0, DoneUs) && !(inb(IDE_ALT_STATUS) & IDE_STATUS_ERR);
 }
 
 static void CopyIdentifyString(const USHORT *words, ULONG count, char *out, STRING *s) {
@@ -604,21 +607,39 @@ void CountDiskPowerCycle() {
         ULONG ms = (ULONG)((KeQueryInterruptTime() - start) / 10000);
         if (!(st & IDE_STATUS_BSY) && ms >= 1000)
             break;
+#if XK_FLASHBOOT
+        if (ms >= DiskStepLimitUs(DISK_READY_LIMIT_MS * 1000, 0) / 1000) { // OMOS: the detection's budget (disk_detect_limits.h)
+            DiskLastStatus = st;
+            XK_SERIAL("disk: not ready after %lu ms, status %#x\n", ms, st);
+            XK_DISK_FAIL(7);
+        }
+#else
         if (ms >= 30000) {
             DiskLastStatus = st;
             XK_SERIAL("disk: not ready after 30 s, status %#x\n", st);
             XK_DISK_FAIL(7);
         }
+#endif
         KeStallExecutionProcessor(10);
     }
     KIRQL old = KfRaiseIrql(IdexChannelObject.InterruptIrql);
     DiskLastStatus = inb(IDE_ALT_STATUS);
+#if XK_FLASHBOOT
+    // OMOS: each command waits at most what is left of the detection's budget (disk_detect_limits.h); none left fails it, and the disk is taken as none.
+    auto elapsedMs = [start] { return (ULONG)((KeQueryInterruptTime() - start) / 10000); };
+    if (!DiskCommand(0xEF, 0x03, 0x0C, DiskStepLimitUs(1000000, elapsedMs()), DiskStepLimitUs(5000000, elapsedMs())) ||
+        !DiskCommand(0xEF, 0x03, 0x42, DiskStepLimitUs(1000000, elapsedMs()), DiskStepLimitUs(5000000, elapsedMs()))) // PIO 4, UDMA 2
+        { DiskLastStatus = inb(IDE_ALT_STATUS); XK_DISK_FAIL_RAISED(9, old); }
+    const ULONG identifyUs = DiskStepLimitUs(5000000, elapsedMs());
+#else
     if (!DiskCommand(0xEF, 0x03, 0x0C) || !DiskCommand(0xEF, 0x03, 0x42)) // PIO 4, UDMA 2
         { DiskLastStatus = inb(IDE_ALT_STATUS); XK_DISK_FAIL_RAISED(9, old); }
+    const ULONG identifyUs = 5000000;
+#endif
     outb(IDE_DRIVE, 0xE0);
     outb(IDE_COMMAND, 0xEC); // IDENTIFY DEVICE
     KeStallExecutionProcessor(1);
-    if (!WaitForIdeStatus(IDE_STATUS_BSY | IDE_STATUS_DRQ, IDE_STATUS_DRQ, 5000000))
+    if (!WaitForIdeStatus(IDE_STATUS_BSY | IDE_STATUS_DRQ, IDE_STATUS_DRQ, identifyUs))
         { DiskLastStatus = inb(IDE_ALT_STATUS); XK_DISK_FAIL_RAISED(8, old); }
     USHORT id[256];
     for (auto &w : id)
