@@ -76,6 +76,28 @@ static const char *const HelpNoXenium[] = {
     nullptr,
 };
 
+static const char *const HelpNoAladdin[] = {
+    "This BIOS boots its title from a 1 MB Aladdin",
+    "modchip's flash, and no Aladdin answered.",
+    nullptr,
+};
+
+#if XK_FLASHBOOT_ALADDIN
+static const char *const HelpNoFlashTitle[] = {
+    "The Aladdin's 512 KB bank holds no OMOS title.",
+    "",
+    "- Write an OMOS image made by omos_pack.py.",
+    nullptr,
+};
+
+static const char *const HelpBadFlashTitle[] = {
+    "The OMOS title in the Aladdin's 512 KB bank is",
+    "damaged.",
+    "",
+    "- Write the OMOS image to the chip again.",
+    nullptr,
+};
+#else
 static const char *const HelpNoFlashTitle[] = {
     "Flash bank 2 holds no OMOS title.",
     "",
@@ -89,6 +111,7 @@ static const char *const HelpBadFlashTitle[] = {
     "- Write the OMOS image to the chip again.",
     nullptr,
 };
+#endif
 #endif
 
 // 13 + the launch data's dashboard reason (1-6) gives 14-19: the same screen as 13.
@@ -104,6 +127,7 @@ static const XK_FATAL_HELP Help[] = {
     {OMOS_NO_XENIUM, OMOS_NO_XENIUM, "No Xenium Found", HelpNoXenium},
     {OMOS_NO_TITLE, OMOS_NO_TITLE, "No OMOS Title in Flash", HelpNoFlashTitle},
     {OMOS_BAD_HEADER, OMOS_NOT_STARTED, "OMOS Title Damaged", HelpBadFlashTitle},
+    {OMOS_NO_ALADDIN, OMOS_NO_ALADDIN, "No Aladdin Found", HelpNoAladdin},
 #endif
 };
 

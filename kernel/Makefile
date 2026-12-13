@@ -73,6 +73,13 @@ FLASHBOOT ?= 0
 ifeq ($(FLASHBOOT)$(NETBOOT),11)
 $(error FLASHBOOT=1 and NETBOOT=1 cannot be combined)
 endif
+# OMOS_CHIP (FLASHBOOT=1 only): the modchip the boot bank is for. xenium (the default): an OpenXenium, the title in bank 2 (register 0xEF); aladdin1mb: an
+# Aladdin XT with 1 MiB of flash on its stock CPLD, the title in its 512 KiB bank at flash 0 (control register 0xF70F). One image per chip.
+OMOS_CHIP ?= xenium
+ifeq ($(filter xenium aladdin1mb,$(OMOS_CHIP)),)
+$(error OMOS_CHIP must be xenium or aladdin1mb)
+endif
+FLASHBOOT_ALADDIN := $(if $(filter 11,$(FLASHBOOT)$(if $(filter aladdin1mb,$(OMOS_CHIP)),1,0)),1,0)
 comma := ,
 SERIAL ?= $(if $(filter 1,$(SELFTEST) $(TRACE_IMPORTS)),1,0)
 # STATEDUMP=1: print the machine-state probe (tools/statedump) on the debug serial port at the end of start-up, for comparing the set-up with a reference
@@ -134,7 +141,7 @@ CXXFLAGS += $(if $(filter 0,$(SELFTEST)),,-I$(ROOT)/tests/kernel_self_tests)
 # The netboot address: the upload server's own when DHCP does not answer (network/ip.cpp).
 CXXFLAGS += -DXK_NETBOOT_IP=$(subst .,$(comma),$(NETBOOT_IP))
 # OMOS flash boot (FLASHBOOT=1): the kernel's half (titles/title_flashboot.cpp).
-CXXFLAGS += -DXK_FLASHBOOT=$(FLASHBOOT)
+CXXFLAGS += -DXK_FLASHBOOT=$(FLASHBOOT) $(if $(filter 1,$(FLASHBOOT_ALADDIN)),-DXK_FLASHBOOT_ALADDIN=1)
 LDFLAGS := /DRIVER /NODEFAULTLIB /ENTRY:KernelEntry /SUBSYSTEM:NATIVE /BASE:0x80010000 /FIXED \
            /ALIGN:0x20 /FILEALIGN:0x20 /MERGE:.rdata=.text /MERGE:.bss=.data /SAFESEH:NO \
            /SECTION:.xka,D /SECTION:.xkb,D \
@@ -328,7 +335,7 @@ GNU_OBJCOPY     := objcopy
 BOOT_FLAGS := --target=i386-unknown-none-elf -march=pentium -mno-sse -mno-mmx -ffreestanding -fno-exceptions \
               -fno-rtti -fno-builtin -fno-pic -fno-stack-protector -nostdlib -O2 -Wall -Wextra -Werror -Isrc -I$(ROOT)/shared \
               $(if $(filter 1,$(MCPX16)),-DMCPXREVD5) -DXK_UNIVERSAL=$(UNIVERSAL) -Iboot -DXK_NETBOOT=$(NETBOOT) -DXK_FLASHBOOT=$(FLASHBOOT) \
-              -DXK_MCPX_DUMP=$(MCPX_DUMP) \
+              $(if $(filter 1,$(FLASHBOOT_ALADDIN)),-DXK_FLASHBOOT_ALADDIN=1) -DXK_MCPX_DUMP=$(MCPX_DUMP) \
               -DXK_XCODE_ENTRY_SNAPSHOT=$(SERIAL) \
               -DXK_NETBOOT_IP=$(subst .,$(comma),$(NETBOOT_IP))
 BOOT := $(BUILD)/boot
@@ -459,7 +466,8 @@ netboot:
 
 # OMOS's boot bank (FLASHBOOT=1): the 256 KiB image for the OpenXenium's boot bank, which boots the OMOS title from flash bank 2; flashboot_serial is the same
 # with the debug serial port.
-FLASHBOOT_BUILD := $(OUT)/flashboot
+# With OMOS_CHIP=aladdin1mb they build the 1 MB Aladdin's boot bank into flashboot_aladdin1mb(_serial).
+FLASHBOOT_BUILD := $(OUT)/flashboot$(if $(filter aladdin1mb,$(OMOS_CHIP)),_aladdin1mb)
 flashboot:
 	$(MAKE) BUILD=$(FLASHBOOT_BUILD) FLASHBOOT=1 SERIAL=0 SELFTEST=0 $(FLASHBOOT_BUILD)/bios_256k.bin
 flashboot_serial:

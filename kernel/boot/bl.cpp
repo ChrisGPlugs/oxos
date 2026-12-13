@@ -639,16 +639,26 @@ static void BlCopySplash(ULONG Bank) {
 // raw deflate stream. The 2BL switches to bank 2 only to copy the header and packed bytes into RAM, switches back to the boot bank, then checks and unpacks
 // them: the kernel never reads flash (reading it while the kernel ran changed RAM on a Modxo, BlCopySplash), and the chip stays on its power-on bank. The
 // record at FLASH_TITLE_RECORD tells the kernel what came of it (titles/title_flashboot.cpp).
-constexpr unsigned short XENIUM_LED_ID = 0xEE, XENIUM_BANK = 0xEF; // 0xEE reads 0x55 on a Xenium; 0xEF bits 0-3: the bank
-constexpr UCHAR XENIUM_ID = 0x55, XENIUM_BOOT_BANK = 1, XENIUM_TITLE_BANK = 2;
-constexpr ULONG FLASH_TITLE_WINDOW = 0xFFF80000;                    // bank 2's first byte: its 512 KiB repeat through the 16 MiB flash window
-constexpr ULONG FLASH_TITLE_BANK_SIZE = 0x80000, FLASH_TITLE_HEADER = 64, FLASH_TITLE_MAGIC = 0x534F4D4F; // 'OMOS'
+// OMOS_CHIP=aladdin1mb (XK_FLASHBOOT_ALADDIN): an Aladdin XT with 1 MiB of flash on its stock CPLD (Aladdin-Lattice, 1MB_LPCmod_OSSupport). Its control
+// register, I/O 0xF70F, is write-only (any read of 0xF700-0xF71F gives the CPLD's ID, 0x11): bits 1-0 the bank, bit 2 set keeps the chip on. 0x07 is the
+// boot bank (flash 0x0C0000, 256 KiB, the power-on bank), 0x04 the 512 KiB bank at flash 0 holding the title, whose last 8 KiB are OMOS's settings.
+#if XK_FLASHBOOT_ALADDIN
+constexpr unsigned short FLASH_CHIP_ID_PORT = 0xF70F, FLASH_CHIP_BANK = 0xF70F;
+constexpr UCHAR FLASH_CHIP_ID = 0x11, FLASH_CHIP_BOOT_BANK = 0x07, FLASH_CHIP_TITLE_BANK = 0x04;
+constexpr ULONG FLASH_TITLE_BANK_SIZE = 0x7E000;                    // the title's part of the bank, below the settings
+#else
+constexpr unsigned short FLASH_CHIP_ID_PORT = 0xEE, FLASH_CHIP_BANK = 0xEF; // 0xEE reads 0x55 on a Xenium; 0xEF bits 0-3: the bank
+constexpr UCHAR FLASH_CHIP_ID = 0x55, FLASH_CHIP_BOOT_BANK = 1, FLASH_CHIP_TITLE_BANK = 2;
+constexpr ULONG FLASH_TITLE_BANK_SIZE = 0x80000;
+#endif
+constexpr ULONG FLASH_TITLE_WINDOW = 0xFFF80000;                    // the title bank's first byte: its 512 KiB repeat through the 16 MiB flash window
+constexpr ULONG FLASH_TITLE_HEADER = 64, FLASH_TITLE_MAGIC = 0x534F4D4F; // 'OMOS'
 constexpr ULONG FLASH_TITLE_STAGING = 0x00C40000;                   // the packed copy: after the splash copy's room, free while the 2BL runs
 constexpr ULONG FLASH_TITLE_RAM = 0x00800000, FLASH_TITLE_RAM_MAX = 0x400000; // the unpacked disc image: 0x800000-0xBFFFFF, as netboot's download
 constexpr ULONG FLASH_TITLE_RECORD = 0x23A0, FLASH_TITLE_RECORD_MAGIC = 0x54464D4F; // 'OMFT', status, physical address, size
 enum : ULONG {
     FLASH_TITLE_GOOD = 1,      // unpacked at FLASH_TITLE_RAM
-    FLASH_TITLE_NO_XENIUM = 2, // no Xenium answered on 0xEE
+    FLASH_TITLE_NO_XENIUM = 2, // no Xenium answered on 0xEE (OMOS_CHIP=aladdin1mb: no Aladdin answered on 0xF70F)
     FLASH_TITLE_EMPTY = 3,     // bank 2 holds no OMOS header
     FLASH_TITLE_BAD_HEADER = 4,
     FLASH_TITLE_BAD_HASH = 5,
@@ -666,9 +676,9 @@ struct FLASH_TITLE_HEADER_FIELDS {
 static_assert(sizeof(FLASH_TITLE_HEADER_FIELDS) == FLASH_TITLE_HEADER);
 
 static ULONG BlCheckFlashTitle() {
-    if (BlIn8(XENIUM_LED_ID) != XENIUM_ID)
+    if (BlIn8(FLASH_CHIP_ID_PORT) != FLASH_CHIP_ID)
         return FLASH_TITLE_NO_XENIUM;
-    BlOut8(XENIUM_BANK, XENIUM_TITLE_BANK);
+    BlOut8(FLASH_CHIP_BANK, FLASH_CHIP_TITLE_BANK);
     auto from = (const volatile UCHAR *)FLASH_TITLE_WINDOW;
     auto staging = (UCHAR *)FLASH_TITLE_STAGING;
     for (ULONG i = 0; i < FLASH_TITLE_HEADER; i++)
@@ -681,7 +691,7 @@ static ULONG BlCheckFlashTitle() {
         for (ULONG i = FLASH_TITLE_HEADER; i < FLASH_TITLE_HEADER + packed; i++)
             staging[i] = from[i];
     }
-    BlOut8(XENIUM_BANK, XENIUM_BOOT_BANK);
+    BlOut8(FLASH_CHIP_BANK, FLASH_CHIP_BOOT_BANK);
     if (header->Magic != FLASH_TITLE_MAGIC)
         return FLASH_TITLE_EMPTY;
     if (!sane || !header->UnpackedSize || header->UnpackedSize > FLASH_TITLE_RAM_MAX || header->UnpackedSize % 0x800)
