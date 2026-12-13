@@ -64,6 +64,10 @@ static void ReleaseFlashTitlePages() {
 ULONG MountFlashTitle() {
     if (FlashTitleStatus != STATUS_GOOD) {
         XK_SERIAL("flashboot: no title (2BL status %lu)\n", FlashTitleStatus);
+#if XK_FLASHBOOT_ALADDIN
+        if (FlashTitleStatus == 2)
+            return user_interface::OMOS_NO_ALADDIN; // a 1 MB Aladdin build: no Aladdin answered
+#endif
         return FlashTitleStatus >= 2 && FlashTitleStatus <= STATUS_HIGHEST ? user_interface::OMOS_NO_XENIUM + FlashTitleStatus - 2
                                                                            : user_interface::OMOS_BAD_HEADER;
     }
