@@ -60,13 +60,18 @@ static void ReleaseFlashTitlePages() {
 }
 
 // The image copied into persisted memory (it stays the disc across quick reboots) and mounted as the disc: the fatal-screen code for what went wrong, 0 when
-// it is mounted: OMOS_NO_XENIUM .. OMOS_BAD_DATA from the 2BL's status (2-6), OMOS_NOT_STARTED when there is no memory or the mount failed.
+// it is mounted: OMOS_NO_XENIUM .. OMOS_BAD_DATA from the 2BL's status (2-6), OMOS_NO_BANK from 7, OMOS_NOT_STARTED when there is no memory or the mount
+// failed.
 ULONG MountFlashTitle() {
     if (FlashTitleStatus != STATUS_GOOD) {
         XK_SERIAL("flashboot: no title (2BL status %lu)\n", FlashTitleStatus);
 #if XK_FLASHBOOT_ALADDIN
         if (FlashTitleStatus == 2)
             return user_interface::OMOS_NO_ALADDIN; // a 1 MB Aladdin build: no Aladdin answered
+#else
+        constexpr ULONG STATUS_NO_BANK = 7; // boot/bl.cpp FLASH_TITLE_NO_BANK (Xenium builds only)
+        if (FlashTitleStatus == STATUS_NO_BANK)
+            return user_interface::OMOS_NO_BANK; // a Xenium build: the bank change was not taken
 #endif
         return FlashTitleStatus >= 2 && FlashTitleStatus <= STATUS_HIGHEST ? user_interface::OMOS_NO_XENIUM + FlashTitleStatus - 2
                                                                            : user_interface::OMOS_BAD_HEADER;

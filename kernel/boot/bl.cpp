@@ -663,6 +663,7 @@ enum : ULONG {
     FLASH_TITLE_BAD_HEADER = 4,
     FLASH_TITLE_BAD_HASH = 5,
     FLASH_TITLE_BAD_DATA = 6,  // the deflate stream did not unpack to the size the header gives
+    FLASH_TITLE_NO_BANK = 7,   // Xenium: the chip did not take the bank change, or did not go back to the boot bank
 };
 
 // The 64-byte header at the start of bank 2 (little-endian).
@@ -675,10 +676,68 @@ struct FLASH_TITLE_HEADER_FIELDS {
 };
 static_assert(sizeof(FLASH_TITLE_HEADER_FIELDS) == FLASH_TITLE_HEADER);
 
-static ULONG BlCheckFlashTitle() {
+#if XK_FLASHBOOT_ALADDIN
+// The Aladdin's control register is write-only: one read for its ID, one write per bank change.
+static ULONG BlSelectTitleBank() {
     if (BlIn8(FLASH_CHIP_ID_PORT) != FLASH_CHIP_ID)
         return FLASH_TITLE_NO_XENIUM;
     BlOut8(FLASH_CHIP_BANK, FLASH_CHIP_TITLE_BANK);
+    return FLASH_TITLE_GOOD;
+}
+
+static bool BlSelectBootBank() {
+    BlOut8(FLASH_CHIP_BANK, FLASH_CHIP_BOOT_BANK);
+    return true;
+}
+#else
+// OpenXenium-style boards (observed on hardware) drop the first 0xEE/0xEF access after a flash read at an address ending in 0x0-0xD: a read gives
+// 0xFF and a write is lost, while the next access works. So a register counts only when its second and third reads in a row agree, the bank is
+// written only straight after such reads of 0xEF, and the new bank is read back. 0xEF reads bit 7 = 1 while the recovery switch is off.
+constexpr UCHAR XENIUM_STATUS_MASK = 0x8F, XENIUM_SWITCH_OFF = 0x80;
+constexpr ULONG XENIUM_PRIME = FLASH_TITLE_WINDOW + 0x10002; // an ordinary flash byte, read before a bank change as on the tested boards
+
+// The register's value when its second and third reads agree.
+static bool BlReadXenium(unsigned short Port, UCHAR *Value) {
+    (void)BlIn8(Port);
+    UCHAR second = BlIn8(Port), third = BlIn8(Port);
+    *Value = second;
+    return Port == FLASH_CHIP_BANK ? (second & XENIUM_STATUS_MASK) == (third & XENIUM_STATUS_MASK) : second == third;
+}
+
+// From bank From to bank To, checked before and after.
+static bool BlSwitchXeniumBank(UCHAR From, UCHAR To) {
+    (void)*(const volatile UCHAR *)XENIUM_PRIME;
+    UCHAR status, id;
+    if (!BlReadXenium(FLASH_CHIP_BANK, &status) || (status & XENIUM_STATUS_MASK) != (XENIUM_SWITCH_OFF | From))
+        return false;
+    BlOut8(FLASH_CHIP_BANK, To);
+    return BlReadXenium(FLASH_CHIP_ID_PORT, &id) && id == FLASH_CHIP_ID && BlReadXenium(FLASH_CHIP_BANK, &status) &&
+           (status & XENIUM_STATUS_MASK) == (XENIUM_SWITCH_OFF | To);
+}
+
+static ULONG BlSelectTitleBank() {
+    UCHAR id;
+    if (!BlReadXenium(FLASH_CHIP_ID_PORT, &id) || id != FLASH_CHIP_ID)
+        return FLASH_TITLE_NO_XENIUM;
+    return BlSwitchXeniumBank(FLASH_CHIP_BOOT_BANK, FLASH_CHIP_TITLE_BANK) ? FLASH_TITLE_GOOD : FLASH_TITLE_NO_BANK;
+}
+
+// Back to the boot bank: one more try when the first is not confirmed (it may have been taken and only its readback lost).
+static bool BlSelectBootBank() {
+    for (int attempt = 0; attempt < 2; attempt++) {
+        if (BlSwitchXeniumBank(FLASH_CHIP_TITLE_BANK, FLASH_CHIP_BOOT_BANK))
+            return true;
+        UCHAR status;
+        if (BlReadXenium(FLASH_CHIP_BANK, &status) && (status & XENIUM_STATUS_MASK) == (XENIUM_SWITCH_OFF | FLASH_CHIP_BOOT_BANK))
+            return true;
+    }
+    return false;
+}
+#endif
+
+static ULONG BlCheckFlashTitle() {
+    if (ULONG selected = BlSelectTitleBank(); selected != FLASH_TITLE_GOOD)
+        return selected;
     auto from = (const volatile UCHAR *)FLASH_TITLE_WINDOW;
     auto staging = (UCHAR *)FLASH_TITLE_STAGING;
     for (ULONG i = 0; i < FLASH_TITLE_HEADER; i++)
@@ -691,7 +750,8 @@ static ULONG BlCheckFlashTitle() {
         for (ULONG i = FLASH_TITLE_HEADER; i < FLASH_TITLE_HEADER + packed; i++)
             staging[i] = from[i];
     }
-    BlOut8(FLASH_CHIP_BANK, FLASH_CHIP_BOOT_BANK);
+    if (!BlSelectBootBank())
+        return FLASH_TITLE_NO_BANK;
     if (header->Magic != FLASH_TITLE_MAGIC)
         return FLASH_TITLE_EMPTY;
     if (!sane || !header->UnpackedSize || header->UnpackedSize > FLASH_TITLE_RAM_MAX || header->UnpackedSize % 0x800)
