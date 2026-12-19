@@ -34,6 +34,7 @@ constexpr ULONG OMOS_BAD_HASH = 83;      // the title's SHA-256 does not match
 constexpr ULONG OMOS_BAD_DATA = 84;      // the title does not unpack, or the 2BL's record is not trusted
 constexpr ULONG OMOS_NOT_STARTED = 85;   // no memory for the disc, the mount failed, or default.xbe did not load
 constexpr ULONG OMOS_NO_ALADDIN = 86;    // OMOS_CHIP=aladdin1mb: 0xF70F does not read 0x11
+constexpr ULONG OMOS_NO_BANK = 87;       // the Xenium did not take the bank change to the title, or back to the boot bank
 // OMOS (FLASHBOOT=1; boot-only): the title in flash is missing or damaged (OMOS_*). The fatal error's screen and LED, no EEPROM history, then it waits.
 [[noreturn]] void ShowFlashTitleError(ULONG Code);
 #endif

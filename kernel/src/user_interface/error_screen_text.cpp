@@ -98,6 +98,15 @@ static const char *const HelpBadFlashTitle[] = {
     nullptr,
 };
 #else
+static const char *const HelpNoBank[] = {
+    "The Xenium did not take a bank change.",
+    "",
+    "- Turn the console off and on.",
+    "- If it will not start, use the Xenium's",
+    "  recovery switch.",
+    nullptr,
+};
+
 static const char *const HelpNoFlashTitle[] = {
     "Flash bank 2 holds no OMOS title.",
     "",
@@ -128,6 +137,9 @@ static const XK_FATAL_HELP Help[] = {
     {OMOS_NO_TITLE, OMOS_NO_TITLE, "No OMOS Title in Flash", HelpNoFlashTitle},
     {OMOS_BAD_HEADER, OMOS_NOT_STARTED, "OMOS Title Damaged", HelpBadFlashTitle},
     {OMOS_NO_ALADDIN, OMOS_NO_ALADDIN, "No Aladdin Found", HelpNoAladdin},
+#if !XK_FLASHBOOT_ALADDIN
+    {OMOS_NO_BANK, OMOS_NO_BANK, "Xenium Bank Not Taken", HelpNoBank},
+#endif
 #endif
 };
 

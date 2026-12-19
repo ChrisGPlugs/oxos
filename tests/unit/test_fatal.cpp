@@ -38,12 +38,13 @@ TEST(FatalHelp, OwnScreenPerCode) {
 }
 
 #if XK_FLASHBOOT
-// OMOS's own codes (FLASHBOOT=1, tests/unit/Makefile FLASHBOOT=1): 80-85 have their screens; the rest of 80-89 is kept for OMOS.
+// OMOS's own codes (FLASHBOOT=1, tests/unit/Makefile FLASHBOOT=1): 80-87 have their screens; the rest of 80-89 is kept for OMOS.
 TEST(FatalHelp, OmosCodesHaveTheirOwnScreens) {
     EXPECT_STREQ(user_interface::FatalHelp(user_interface::OMOS_NO_XENIUM)->Title, "No Xenium Found");
     EXPECT_STREQ(user_interface::FatalHelp(user_interface::OMOS_NO_TITLE)->Title, "No OMOS Title in Flash");
     for (ULONG code = user_interface::OMOS_BAD_HEADER; code <= user_interface::OMOS_NOT_STARTED; code++)
         EXPECT_STREQ(user_interface::FatalHelp(code)->Title, "OMOS Title Damaged") << "code " << code;
+    EXPECT_STREQ(user_interface::FatalHelp(user_interface::OMOS_NO_BANK)->Title, "Xenium Bank Not Taken");
     EXPECT_EQ(user_interface::OMOS_ERROR_FIRST, 80u);
     EXPECT_LE(user_interface::OMOS_NOT_STARTED, user_interface::OMOS_ERROR_LAST);
     EXPECT_LT(user_interface::OMOS_ERROR_LAST, 100u) << "two large digits on the screen";
