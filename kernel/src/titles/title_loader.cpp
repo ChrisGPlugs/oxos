@@ -701,7 +701,11 @@ constexpr char BOOT_VIDEO_PLAYER[] = "\\Device\\Harddisk0\\Partition2\\OXOS\\app
 XK_PERSIST volatile ULONG BootVideoSwitches;
 // A launch that names no title tries the disc before the dashboard (spec/oxos_internal/36 §2): on unless [compatibility] launch_dvd_at_boot = no; off in
 // safe mode and without the kernel modules (user, 2026-12-18). Kept across quick reboots.
+#if XK_FLASHBOOT
+constexpr bool LaunchDvdAtBoot = false; // OMOS: its flash title starts at every boot, never the disc in the tray, whatever the setting's default is
+#else
 XK_PERSIST volatile bool LaunchDvdAtBoot;
+#endif
 
 // What the player runs in place of; it survives the player's quick reboot.
 enum BOOT_VIDEO_PLACE : ULONG {
@@ -1045,7 +1049,9 @@ static ULONG ReadColdBootSwitches() {
     toasts::ToastsOff = (switches & XK_TOASTS_OFF) != 0;
     toasts::VideoModeToastOff = (switches & XK_VIDEO_MODE_TOAST_OFF) != 0;
     filesystems::ExfatShownAsFatx = (switches & XK_EXFAT_AS_FATX) != 0;
+#if !XK_FLASHBOOT
     LaunchDvdAtBoot = (switches & XK_LAUNCH_DVD_AT_BOOT) != 0;
+#endif
     AllowBrokenXbe = (switches & XK_ALLOW_BROKEN_XBE) != 0;
     return switches;
 }
